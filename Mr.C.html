@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Conexão P2P - Câmera e Áudio</title>
+    <!-- Biblioteca PeerJS para conectar os celulares sem precisar de backend próprio -->
+    <script src="https://unpkg.com"></script>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        }
+        body {
+            background-color: #121212;
+            color: #ffffff;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 16px;
+            min-height: 100vh;
+        }
+        h2 {
+            font-size: 1.2rem;
+            margin-bottom: 12px;
+            color: #00e676;
+        }
+        .card {
+            background: #1e1e1e;
+            padding: 16px;
+            border-radius: 12px;
+            width: 100%;
+            max-width: 480px;
+            margin-bottom: 16px;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.4);
+        }
+        .id-box {
+            display: flex;
+            gap: 8px;
+            margin-top: 8px;
+        }
+        input {
+            flex: 1;
+            padding: 12px;
+            border-radius: 8px;
+            border: 1px solid #333;
+            background: #2c2c2c;
+            color: #fff;
+            font-size: 1rem;
+        }
+        button {
+            padding: 12px 16px;
+            border: none;
+            border-radius: 8px;
+            font-weight: bold;
+            cursor: pointer;
+            font-size: 0.95rem;
+            transition: opacity 0.2s;
+        }
+        button:active {
+            opacity: 0.8;
+        }
+        .btn-copy {
+            background: #333;
+            color: #fff;
+        }
+        .btn-call {
+            background: #00e676;
+            color: #000;
+            width: 100%;
+            margin-top: 10px;
+        }
+        .btn-switch {
+            background: #2979ff;
+            color: #fff;
+            width: 100%;
+            margin-top: 8px;
+        }
+        .videos {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            width: 100%;
+            max-width: 480px;
+        }
+        .video-wrapper {
+            position: relative;
+            background: #000;
+            border-radius: 12px;
+            overflow: hidden;
+            aspect-ratio: 16 / 9;
+            border: 1px solid #333;
+        }
+        video {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+        .label {
+            position: absolute;
+            top: 8px;
+            left: 8px;
+            background: rgba(0, 0, 0, 0.65);
+            padding: 4px 8px;
+            border-radius: 6px;
+            font-size: 0.8rem;
+        }
+        #status {
+            text-align: center;
+            font-size: 0.9rem;
+            color: #aaa;
+            margin-bottom: 12px;
+        }
+    </style>
+</head>
+<body>
+
+    <h2>Conexão Câmera & Microfone</h2>
+    <div id="status">Iniciando câmera e gerando ID...</div>
+
+    <!-- Cartão com o ID deste celular -->
+    <div class="card">
+        <label style="font-size: 0.85rem; color: #bbb;">Seu ID de Conexão:</label>
+        <div class="id-box">
+            <input type="text" id="my-id" readonly placeholder="Gerando...">
+            <button class="btn-copy" onclick="copiarId()">Copiar</button>
+        </div>
+        <button class="btn-switch" onclick="trocarCamera()">Alternar Câmera (Frontal / Traseira)</button>
+    </div>
+
+    <!-- Cartão para conectar ao outro celular -->
+    <div class="card">
+        <label style="font-size: 0.85rem; color: #bbb;">Conectar em outro aparelho:</label>
+        <div class="id-box">
+            <input type="text" id="remote-id" placeholder="Cole o ID do outro celular aqui">
+        </div>
+        <button class="btn-call" onclick="fazerChamada()">Conectar Câmera e Áudio</button>
+    </div>
+
+    <!-- Telas de vídeo -->
+    <div class="videos">
+        <div class="video-wrapper">
+            <span class="label">Outro Celular</span>
+            <video id="remote-video" autoplay playsinline></video>
+        </div>
+        <div class="video-wrapper">
+            <span class="label">Sua Câmera</span>
+            <video id="local-video" autoplay playsinline muted></video>
+        </div>
+    </div>
+
+    <script>
+        let localStream;
+        let currentCall;
+        let usarCameraFrontal = true;
+        const peer = new Peer(); // Cria a conexão usando servidor público gratuito do PeerJS
+
+        const statusEl = document.getElementById('status');
+        const myIdInput = document.getElementById('my-id');
+        const localVideo = document.getElementById('local-video');
+        const remoteVideo = document.getElementById('remote-video');
+
+        // 1. Liga a câmera e o microfone do aparelho atual
+        async function iniciarMidia() {
+            if (localStream) {
+                localStream.getTracks().forEach(track => track.stop());
+            }
+
+            try {
+                localStream = await navigator.mediaDevices.getUserMedia({
+                    video: { facingMode: usarCameraFrontal ? "user" : "environment" },
+                    audio: true
+                });
+                localVideo.srcObject = localStream;
+
+                // Se já estiver em uma chamada, atualiza o vídeo enviado ao trocar de câmera
+                if (currentCall && currentCall.peerConnection) {
+                    const videoTrack = localStream.getVideoTracks()[0];
+                    const sender = currentCall.peerConnection.getSenders().find(s => s.track && s.track.kind === 'video');
+                    if (sender) sender.replaceTrack(videoTrack);
+                }
+            } catch (erro) {
+                statusEl.innerText = "Erro: Permita o acesso à câmera e microfone.";
+                statusEl.style.color = "#ff5252";
+                console.error(erro);
+            }
+        }
+
+        // 2. Gera o ID único quando conecta no servidor de sinalização
+        peer.on('open', (id) => {
+            myIdInput.value = id;
+            statusEl.innerText = "Pronto! Copie seu ID ou conecte-se a outro aparelho.";
+            statusEl.style.color = "#00e676";
+        });
+
+        // 3. Recebe a chamada quando o outro celular se conectar
+        peer.on('call', (call) => {
+            statusEl.innerText = "Recebendo conexão...";
+            call.answer(localStream); // Responde enviando a câmera e o áudio locais
+            configurarChamada(call);
+        });
+
+        // 4. Inicia a chamada para o ID digitado
+        function fazerChamada() {
+            const remoteId = document.getElementById('remote-id').value.trim();
+            if (!remoteId) {
+                alert("Digite ou cole o ID do outro celular primeiro.");
+                return;
+            }
+            statusEl.innerText = "Conectando ao outro aparelho...";
+            const call = peer.call(remoteId, localStream);
+            configurarChamada(call);
+        }
+
+        // 5. Exibe o vídeo e o áudio do outro celular na tela
+        function configurarChamada(call) {
+            currentCall = call;
+            call.on('stream', (remoteStream) => {
+                remoteVideo.srcObject = remoteStream;
+                statusEl.innerText = "Conectado em tempo real!";
+                statusEl.style.color = "#00e676";
+            });
+            call.on('close', () => {
+                statusEl.innerText = "Conexão encerrada.";
+                statusEl.style.color = "#aaa";
+            });
+        }
+
+        // Alterna entre câmera frontal e traseira
+        function trocarCamera() {
+            usarCameraFrontal = !usarCameraFrontal;
+            iniciarMidia();
+        }
+
+        // Copia o ID para a área de transferência
+        function copiarId() {
+            myIdInput.select();
+            navigator.clipboard.writeText(myIdInput.value);
+            alert("ID copiado! Envie para o outro celular.");
+        }
+
+        // Inicia tudo ao abrir a página
+        iniciarMidia();
+    </script>
+</body>
+</html>
